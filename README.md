@@ -8,6 +8,29 @@
 
 <p align="center"><code>REPO//SIGNAL</code> · <code>BLUEPRINT / SYSTEM</code> · <code>LOOPING README EXPERIENCE</code></p>
 
+## Scanning and zero-result troubleshooting
+
+Run `python main.py --dry-run` to inspect live results without sending Telegram
+messages or changing `seen.json`. Run `python -m unittest discover -s tests -v`
+for the mocked regression suite (no Telegram or Unstop calls).
+
+- `Any` domain/category selections are case-insensitive. Public API eligibility
+  labels are retained, and confirmed hackathons need not contain a keyword in
+  their title. Explicit mode/fee/status/custom-keyword filters still apply.
+- The summary separates fetched events, matching events, new matches and already
+  notified matches. A manual Telegram `check` displays up to ten current matches,
+  new first, even when there are no new alerts. Scheduled scans send new matches
+  only and use the saved chat preferences when available.
+- Failed fetches are errors, not "zero competitions". Filter rejections and
+  unresolved classifications are counted separately. Groq is optional.
+- Only acknowledged Telegram deliveries are persisted. Missing credentials,
+  rejected events and failed sends do not consume an opportunity. Both
+  `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are required for delivery; set them
+  in GitHub Actions repository secrets or the Render environment, as appropriate.
+- **One-time migration:** legacy `seen.json` included filtered/undelivered URLs.
+  Version 2 rebuilds confirmed delivery state, so previously delivered events may
+  be alerted once again after upgrading. Dry runs do not rewrite the legacy file.
+
 ## Live signal
 
 | Lens | Readout |
