@@ -71,8 +71,8 @@ def format_hackathon_message(h: Hackathon) -> str:
     return "\n".join(lines)
 
 
-def send_telegram_message(cfg: TelegramConfig, text: str, *, timeout_s: int = 20) -> None:
-    send_telegram_message_to(cfg.bot_token, cfg.chat_id, text, timeout_s=timeout_s)
+def send_telegram_message(cfg: TelegramConfig, text: str, *, timeout_s: int = 20) -> bool:
+    return send_telegram_message_to(cfg.bot_token, cfg.chat_id, text, timeout_s=timeout_s)
 
 
 def send_telegram_message_to(
@@ -82,7 +82,7 @@ def send_telegram_message_to(
     *,
     reply_markup: Optional[dict[str, Any]] = None,
     timeout_s: int = 20,
-) -> None:
+) -> bool:
     _rate_limit()
     url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
     payload: dict[str, Any] = {
@@ -98,15 +98,36 @@ def send_telegram_message_to(
         try:
             r = requests.post(url, json=payload, timeout=timeout_s)
             r.raise_for_status()
-            return
-        except RequestException as e:
+            if r.json().get("ok") is True:
+                return True
+            logger.error("Telegram did not acknowledge message delivery")
+            return False
+        except (RequestException, ValueError) as e:
             if attempt == max_retries - 1:
-                logger.error("Telegram send failed after %d retries: %s", max_retries, e)
-                return
-            logger.warning("Telegram send attempt %d failed: %s — retrying in %.1fs", attempt + 1, e, backoff_s)
+                logger.error("Telegram send failed after %d retries (%s)", max_retries, type(e).__name__)
+                return False
+            logger.warning("Telegram send attempt %d failed (%s); retrying in %.1fs", attempt + 1, type(e).__name__, backoff_s)
             time.sleep(backoff_s)
             backoff_s = min(backoff_s * 2.0, 30.0)
 
 
-def send_summary(cfg: TelegramConfig, new_count: int) -> None:
-    send_telegram_message(cfg, f"\u2705 Unstop scan complete. New hackathons found: {new_count}")
+def send_summary(
+    cfg: TelegramConfig, new_count: int, *, fetched_count: int,
+    matched_count: int, already_seen_count: int = 0, review_count: int = 0,
+    shown_count: int = 0,
+) -> bool:
+    lines = [
+        "Unstop scan complete.",
+        f"Fetched: {fetched_count}",
+        f"Matching your filters: {matched_count}",
+        f"New matches: {new_count}",
+        f"Already notified: {already_seen_count}",
+        f"Showing now: {shown_count}",
+    ]
+    if review_count:
+        lines.append(f"Need more details/classification: {review_count}")
+    if matched_count and new_count == 0:
+        lines.append("Matching competitions still exist; there are just no new alerts.")
+    if fetched_count and matched_count == 0:
+        lines.append("Events were fetched, but none matched. Use /filter to adjust your preferences.")
+    return send_telegram_message(cfg, "\n".join(lines))

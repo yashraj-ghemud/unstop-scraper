@@ -29,6 +29,12 @@ def load_seen(path: str | Path) -> SeenState:
         return SeenState(seen_urls=set(), seen_with_ts={})
     data = json.loads(p.read_text(encoding="utf-8"))
 
+    # Old versions recorded rejected and undelivered items as seen. Those
+    # entries cannot establish delivery; rebuild the set from successful sends.
+    if data.get("version") != 2:
+        logger.warning("Rebuilding legacy seen state: old entries do not confirm Telegram delivery")
+        return SeenState()
+
     urls = data.get("seen_urls", [])
     if not isinstance(urls, list):
         urls = []
@@ -46,6 +52,7 @@ def load_seen(path: str | Path) -> SeenState:
 def save_seen(path: str | Path, state: SeenState) -> None:
     p = Path(path)
     out = {
+        "version": 2,
         "seen_urls": sorted(state.seen_urls),
         "seen_with_ts": {k: v for k, v in sorted(state.seen_with_ts.items())},
     }
@@ -91,7 +98,7 @@ def cleanup_seen(state: SeenState) -> int:
         for url, _ in sorted_urls[:trim_count]:
             state.seen_urls.discard(url)
             state.seen_with_ts.pop(url, None)
-            removed += trim_count
+            removed += 1
         logger.info("Trimmed %d oldest entries (max=%d)", trim_count, SEEN_MAX_ENTRIES)
 
     return removed

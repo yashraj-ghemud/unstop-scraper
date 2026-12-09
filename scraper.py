@@ -31,6 +31,7 @@ class Hackathon:
     fee_type: str  # free|paid|any|unknown
     tags: List[str]
     prize_raw: str = ""
+    opportunity_type: str = "unknown"
 
 
 _UA = (
@@ -165,7 +166,12 @@ def _tags_from_obj(obj: Dict[str, Any]) -> List[str]:
                 if name:
                     tags.append(str(name))
 
-    return tags
+    # Eligibility/category labels live in filters, not required_skills.
+    # Without these, selecting Engineering rejects events tagged only Python.
+    for item in obj.get("filters") or []:
+        if isinstance(item, dict) and item.get("name"):
+            tags.append(str(item["name"]))
+    return list(dict.fromkeys(tags))
 
 
 def _hackathon_from_unstop_api(obj: Dict[str, Any]) -> Optional[Hackathon]:
@@ -233,6 +239,7 @@ def _hackathon_from_unstop_api(obj: Dict[str, Any]) -> Optional[Hackathon]:
         fee_type=fee_type,
         tags=tags,
         prize_raw=prize_raw,
+        opportunity_type=_as_text(obj.get("type", "unknown")).strip().lower(),
     )
 
 
@@ -328,22 +335,30 @@ def _fetch_from_unstop_public_api(max_pages: int, timeout_s: int) -> List[Hackat
             r.raise_for_status()
         except requests.RequestException as e:
             logger.error("Unstop public API request failed on page %d: %s", page_num, e)
+            if not hacks:
+                raise
             break
 
         try:
             data = r.json()
         except (ValueError, TypeError):
             logger.error("Unstop public API returned non-JSON on page %d", page_num)
+            if not hacks:
+                raise
             break
 
         # Navigate: response.data.data = list of hackathons
         outer_data = data.get("data") if isinstance(data, dict) else None
         if not isinstance(outer_data, dict):
             logger.warning("Unstop API unexpected structure on page %d", page_num)
+            if not hacks:
+                raise ValueError("Unstop API response is missing the opportunity list")
             break
 
         items = outer_data.get("data")
-        if not isinstance(items, list) or not items:
+        if not isinstance(items, list):
+            raise ValueError("Unstop API opportunity list has an unexpected format")
+        if not items:
             logger.info("Unstop API: no more items after page %d", page_num)
             break
 
@@ -363,6 +378,9 @@ def _fetch_from_unstop_public_api(max_pages: int, timeout_s: int) -> List[Hackat
             page_count += 1
 
         logger.debug("Unstop API page %d: parsed %d hackathons (total: %d)", page_num, page_count, len(hacks))
+
+        if not hacks and page_count == 0:
+            raise ValueError("Unstop returned items but none could be parsed as opportunities")
 
         # Stop if we've reached the last page
         if isinstance(last_page, int) and page_num >= last_page:
@@ -565,8 +583,7 @@ def fetch_open_hackathons(max_pages: Optional[int] = None, timeout_s: int = 30) 
     logger.info("Trying Unstop public API...")
     try:
         result = _fetch_from_unstop_public_api(max_pages=max_pages, timeout_s=timeout_s)
-        if result:
-            return result
+        return result  # A valid empty listing is different from a failed request.
     except Exception as e:
         logger.warning("Unstop public API failed: %s — trying fallbacks", e)
 
@@ -599,5 +616,8 @@ def fetch_open_hackathons(max_pages: Optional[int] = None, timeout_s: int = 30) 
     except Exception as e:
         logger.warning("Old API failed: %s", e)
 
-    logger.error("ALL scraping strategies failed — returning empty list")
-    return []
+    raise ScrapeError("Unstop could not be fetched. Please retry later; this is not a zero-competition result.")
+
+
+class ScrapeError(RuntimeError):
+    """No fetch strategy produced a valid Unstop response."""

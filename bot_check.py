@@ -11,7 +11,7 @@ from requests.exceptions import RequestException
 from config import Preferences
 from env_loader import load_env
 from main import SEEN_PATH, run_once
-from notifier import send_telegram_message_to
+from notifier import TelegramConfig, send_telegram_message_to
 from state import clear_seen
 from user_prefs import (
     clear_user_state,
@@ -57,20 +57,15 @@ def _tg_safe(
 
 
 def _handle_check(token: str, chat_id: str) -> None:
-    # Pass chat_id directly instead of mutating os.environ (thread-safe)
-    old = os.environ.get("TELEGRAM_CHAT_ID")
-    os.environ["TELEGRAM_CHAT_ID"] = str(chat_id)
     try:
         prefs, _ = get_user_preferences(str(chat_id))
-        run_once(prefs)
+        run_once(
+            prefs, telegram_config=TelegramConfig(token, str(chat_id)),
+            include_seen=True, max_results=10,
+        )
     except Exception as e:
         logger.error("run_once failed for chat %s: %s", chat_id, e)
         raise
-    finally:
-        if old is None:
-            os.environ.pop("TELEGRAM_CHAT_ID", None)
-        else:
-            os.environ["TELEGRAM_CHAT_ID"] = old
 
 
 def _handle_seen_clear(token: str, chat_id: str) -> None:
@@ -190,12 +185,13 @@ def _handle_filter_reply(token: str, chat_id: str, text_raw: str) -> bool:
             token,
             str(chat_id),
             "Choose domain.",
-            reply_markup=_kb([["Engineering", "Management"], ["Arts & Science", "Medicine"], ["Law", "Others"]]),
+            reply_markup=_kb([["Engineering", "Management"], ["Arts & Science", "Medicine"], ["Law", "Others"], ["Any"]]),
         )
         return True
 
     if step == "domain":
         allowed = {
+            "any": "Any",
             "engineering": "Engineering",
             "management": "Management",
             "arts & science": "Arts & Science",

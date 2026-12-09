@@ -4,7 +4,7 @@ import logging
 import re
 from dataclasses import dataclass
 
-from config import Preferences, normalize_keywords
+from config import PREFERENCES, Preferences, normalize_keywords
 from scraper import Hackathon, parse_prize_inr
 
 logger = logging.getLogger(__name__)
@@ -54,10 +54,10 @@ def stage1_filter(h: Hackathon, prefs: Preferences) -> Stage1Result:
     include = normalize_keywords(prefs.include_keywords)
     exclude = normalize_keywords(prefs.exclude_keywords)
     preferred_mode = (prefs.preferred_mode or "both").strip().lower()
-    paid_filter = prefs.paid_filter or "any"
-    status_filter = prefs.status_filter or "any"
-    domain = prefs.domain or ""
-    category = prefs.category or ""
+    paid_filter = (prefs.paid_filter or "any").strip().lower()
+    status_filter = (prefs.status_filter or "any").strip().lower()
+    domain = (prefs.domain or "").strip().lower()
+    category = (prefs.category or "").strip().lower()
 
     text_blob = f"{title}\n{desc}\n{mode}\n{status}\n{fee_type}\n{tags}\n{location}".lower()
 
@@ -113,6 +113,12 @@ def stage1_filter(h: Hackathon, prefs: Preferences) -> Stage1Result:
             return Stage1Result("fail", "Category mismatch")
 
     # Must look like a hackathon: title contains hack words OR include_keywords match.
+    # The public API already identifies the opportunity type. A hackathon
+    # does not have to literally contain "hack" or "code" in its title.
+    confirmed_hackathon = h.opportunity_type == "hackathons"
+    default_hints = set(include) == set(normalize_keywords(PREFERENCES.include_keywords))
+    if confirmed_hackathon and (not include or default_hints):
+        return Stage1Result("pass", "Confirmed hackathon; matched preference rules")
     if include:
         if not _contains_any(title.lower(), include) and not _contains_any(desc.lower(), include):
             if _contains_any_word(title, HACKATHON_TITLE_HINTS):
